@@ -61,6 +61,7 @@
     smoothStone: { label: 'Smooth stone', color: '#c2c2b5', size: [0.8, 0.45, 0.45], shape: 'box' },
     metal: { label: 'Metal sheet', color: '#586e72', size: [1.8, 0.15, 1.1], shape: 'box' },
     glass: { label: 'Glass', color: '#8dd2c9', size: [1.25, 1, 0.12], shape: 'box', alpha: 0.5 },
+    lever: { label: 'Lever', color: '#d68a4b', size: [0.65, 0.18, 0.45], shape: 'lever' },
     notGate: { label: 'NOT gate', color: '#d8a64d', size: [0.85, 0.55, 0.28], shape: 'box' },
     andGate: { label: 'AND gate', color: '#64a9a2', size: [0.85, 0.55, 0.28], shape: 'box' },
     orGate: { label: 'OR gate', color: '#8589bd', size: [0.85, 0.55, 0.28], shape: 'box' },
@@ -94,6 +95,7 @@
   let lookSensitivity = 1;
   let moveSpeed = 1;
   let toastTimer;
+  const debris = [];
 
   const get = (id) => document.getElementById(id);
   const toast = (message) => {
@@ -111,9 +113,11 @@
   function makeBlock(kind, position, saved = {}) {
     const spec = materials[kind] || materials.brick;
     let mesh;
-    if (spec.shape === 'rock') {
+    if (spec.shape === 'lever') {
+      mesh = BABYLON.MeshBuilder.CreateBox(`piece-${nextBlockId}`, { width: spec.size[0], height: spec.size[1], depth: spec.size[2] }, scene);
+    } else if (spec.shape === 'rock') {
       mesh = BABYLON.MeshBuilder.CreatePolyhedron(`piece-${nextBlockId}`, { type: 1, size: 0.7 }, scene);
-      mesh.scaling.set(1.15, 0.85, 1);
+      mesh.scaling.set(spec.size[0] / 1.4, spec.size[1] / 1.4, spec.size[2] / 1.4);
     } else if (spec.shape === 'cylinder') {
       mesh = BABYLON.MeshBuilder.CreateCylinder(`piece-${nextBlockId}`, {
         height: spec.size[1], diameter: Math.max(spec.size[0], spec.size[2]), tessellation: 12
@@ -138,7 +142,14 @@
     if (saved.scale) mesh.scaling.set(saved.scale[0], saved.scale[1], saved.scale[2]);
     mesh.checkCollisions = true;
     mesh.isPickable = true;
-    mesh.metadata = { blockId: id, kind, color: saved.color || spec.color };
+    mesh.metadata = {
+      blockId: id,
+      kind,
+      color: saved.color || spec.color,
+      logicValue: saved.logicValue ?? (kind === 'lever' ? false : false),
+      logicPrev: false,
+      leverHandle: null
+    };
     const mat = new BABYLON.StandardMaterial(`${id}-material`, scene);
     mat.diffuseColor = BABYLON.Color3.FromHexString(mesh.metadata.color);
     mat.specularColor = new BABYLON.Color3(0.12, 0.12, 0.12);
@@ -148,13 +159,26 @@
       mat.backFaceCulling = false;
     }
     mesh.material = mat;
+    if (kind === 'lever') {
+      const handle = BABYLON.MeshBuilder.CreateBox(`${id}-handle`, { width: 0.09, height: 0.42, depth: 0.09 }, scene);
+      handle.parent = mesh;
+      handle.position.set(0, 0.25, 0);
+      handle.rotation.z = -0.65;
+      const handleMat = mat.clone(`${id}-handle-material`);
+      handleMat.diffuseColor = new BABYLON.Color3(0.24, 0.28, 0.26);
+      handleMat.emissiveColor = new BABYLON.Color3(0.04, 0.03, 0.01);
+      handle.material = handleMat;
+      handle.isPickable = false;
+      mesh.metadata.leverHandle = handle;
+    }
     blocks.set(id, mesh);
     updateCounts();
     return mesh;
   }
 
   function blockFromPick(pick) {
-    const mesh = pick?.pickedMesh;
+    let mesh = pick?.pickedMesh;
+    if (mesh?.parent instanceof BABYLON.AbstractMesh && mesh.parent.metadata?.blockId) mesh = mesh.parent;
     return mesh && mesh.metadata?.blockId ? mesh : null;
   }
 
@@ -164,6 +188,15 @@
 
   function blockHalfExtent(kind, normal, yaw) {
     const [width, height, depth] = materials[kind].size;
+    const spec = materials[kind];
+    if (spec.shape === 'cylinder') {
+      const radius = Math.max(width, depth) / 2;
+      return Math.abs(normal.x) * radius + Math.abs(normal.y) * height / 2 + Math.abs(normal.z) * radius;
+    }
+    if (spec.shape === 'sphere') {
+      const rx = width / 2, ry = height / 2, rz = depth / 2;
+      return Math.sqrt((rx * normal.x) ** 2 + (ry * normal.y) ** 2 + (rz * normal.z) ** 2);
+    }
     const cosine = Math.cos(yaw), sine = Math.sin(yaw);
     const xAxis = new BABYLON.Vector3(cosine, 0, -sine);
     const zAxis = new BABYLON.Vector3(sine, 0, cosine);
@@ -175,42 +208,54 @@
   function targetPosition(pick, kind = get('material-picker').value, yaw = rotation) {
     if (pick?.hit && pick.pickedPoint) {
       const normal = pick.getNormal(true) || BABYLON.Vector3.Up();
-      const p = pick.pickedPoint.add(normal.scale(blockHalfExtent(kind, normal, yaw) + 0.015));
-      return new BABYLON.Vector3(Math.round(p.x * 2) / 2, Math.max(materials[kind].size[1] / 2, p.y), Math.round(p.z * 2) / 2);
+      const p = pick.pickedPoint.add(normal.scale(blockHalfExtent(kind, normal, yaw) + 0.002));
+      return new BABYLON.Vector3(
+        Math.round(p.x * 20) / 20,
+        Math.max(materials[kind].size[1] / 2, Math.round(p.y * 20) / 20),
+        Math.round(p.z * 20) / 20
+      );
     }
     const direction = camera.getDirection(BABYLON.Axis.Z).normalize();
     const p = camera.position.add(direction.scale(5));
-    return new BABYLON.Vector3(Math.round(p.x * 2) / 2, Math.max(materials[kind].size[1] / 2, p.y), Math.round(p.z * 2) / 2);
+    return new BABYLON.Vector3(
+      Math.round(p.x * 20) / 20,
+      Math.max(materials[kind].size[1] / 2, Math.round(p.y * 20) / 20),
+      Math.round(p.z * 20) / 20
+    );
   }
 
-  function worldHalfExtents(kind, yaw) {
+  function worldHalfExtents(kind, yaw, scale = [1, 1, 1]) {
     const [width, height, depth] = materials[kind].size;
     const cosine = Math.abs(Math.cos(yaw)), sine = Math.abs(Math.sin(yaw));
+    const shape = materials[kind].shape;
+    const actualWidth = shape === 'cylinder' ? Math.max(width, depth) : shape === 'sphere' ? width : width;
+    const actualDepth = shape === 'cylinder' ? actualWidth : shape === 'sphere' ? depth : depth;
+    const actualHeight = shape === 'sphere' ? height : height;
     return new BABYLON.Vector3(
-      (width * cosine + depth * sine) / 2,
-      height / 2,
-      (width * sine + depth * cosine) / 2
+      (actualWidth * Math.abs(scale[0]) * cosine + actualDepth * Math.abs(scale[2]) * sine) / 2,
+      actualHeight * Math.abs(scale[1]) / 2,
+      (actualWidth * Math.abs(scale[0]) * sine + actualDepth * Math.abs(scale[2]) * cosine) / 2
     );
   }
 
   function hasBuildSpace(kind, position, yaw) {
     const candidate = worldHalfExtents(kind, yaw);
     for (const piece of blocks.values()) {
-      const other = worldHalfExtents(piece.metadata.kind, piece.rotation.y);
-      if (Math.abs(position.x - piece.position.x) < candidate.x + other.x - 0.025
-        && Math.abs(position.y - piece.position.y) < candidate.y + other.y - 0.025
-        && Math.abs(position.z - piece.position.z) < candidate.z + other.z - 0.025) return false;
+      const other = worldHalfExtents(piece.metadata.kind, piece.rotation.y, [piece.scaling.x, piece.scaling.y, piece.scaling.z]);
+      if (Math.abs(position.x - piece.position.x) < candidate.x + other.x - 0.002
+        && Math.abs(position.y - piece.position.y) < candidate.y + other.y - 0.002
+        && Math.abs(position.z - piece.position.z) < candidate.z + other.z - 0.002) return false;
     }
     return true;
   }
 
   function findFreePosition(kind, position, yaw) {
     if (hasBuildSpace(kind, position, yaw)) return position;
-    for (let ring = 1; ring <= 12; ring++) {
+    for (let ring = 1; ring <= 24; ring++) {
       for (let x = -ring; x <= ring; x++) {
         for (let z = -ring; z <= ring; z++) {
           if (Math.max(Math.abs(x), Math.abs(z)) !== ring) continue;
-          const candidate = position.add(new BABYLON.Vector3(x * 0.5, 0, z * 0.5));
+          const candidate = position.add(new BABYLON.Vector3(x * 0.05, 0, z * 0.05));
           if (hasBuildSpace(kind, candidate, yaw)) return candidate;
         }
       }
@@ -391,6 +436,28 @@
     toast(`${type.toUpperCase()} CONNECTION SET · STRENGTH ${Math.round(bond.strength)}`);
   }
 
+  function createDestructionFragments(position, kind, count = 7) {
+    const spec = materials[kind] || materials.brick;
+    for (let i = 0; i < count; i++) {
+      const size = 0.08 + Math.random() * 0.16;
+      const fragment = BABYLON.MeshBuilder.CreateBox(`debris-${Date.now()}-${i}`, { width: size, height: size, depth: size }, scene);
+      fragment.position.copyFrom(position);
+      fragment.position.y += 0.25;
+      fragment.isPickable = false;
+      fragment.checkCollisions = false;
+      const mat = new BABYLON.StandardMaterial(`debris-${Date.now()}-${i}-material`, scene);
+      mat.diffuseColor = BABYLON.Color3.FromHexString(spec.color);
+      mat.emissiveColor = new BABYLON.Color3(0.16, 0.08, 0.03);
+      fragment.material = mat;
+      debris.push({
+        mesh: fragment,
+        velocity: new BABYLON.Vector3((Math.random() - 0.5) * 5, 2.5 + Math.random() * 4.5, (Math.random() - 0.5) * 5),
+        angular: new BABYLON.Vector3(Math.random() * 5, Math.random() * 5, Math.random() * 5),
+        life: 1.2 + Math.random() * 0.8
+      });
+    }
+  }
+
   function removeBlock(block, tool = 'hammer') {
     if (!block) {
       toast('AIM AT A PIECE');
@@ -416,6 +483,7 @@
     for (const [pendingId, pending] of pendingConnections) {
       if (pending.a === id || pending.b === id) clearPendingConnection(pendingId);
     }
+    createDestructionFragments(position, kind, tool === 'rocket' ? 14 : tool === 'shotgun' ? 10 : 7);
     blocks.delete(id);
     block.material?.dispose();
     block.dispose();
@@ -449,6 +517,54 @@
     animation.setKeys([{ frame: 0, value: new BABYLON.Vector3(0.2, 0.2, 0.2) }, { frame: 8, value: new BABYLON.Vector3(3, 3, 3) }]);
     flash.animations = [animation];
     scene.beginAnimation(flash, 0, 8, false, 1, () => { flash.dispose(); mat.dispose(); });
+
+    const ring = BABYLON.MeshBuilder.CreateTorus('blast-ring', { diameter: 0.7, thickness: 0.035, tessellation: 18 }, scene);
+    ring.position.copyFrom(position);
+    ring.rotation.x = Math.PI / 2;
+    const ringMat = new BABYLON.StandardMaterial('blast-ring-material', scene);
+    ringMat.emissiveColor = new BABYLON.Color3(1, 0.62, 0.18);
+    ringMat.alpha = 0.9;
+    ring.material = ringMat;
+    const ringAnimation = new BABYLON.Animation('ring-expand', 'scaling', 30, BABYLON.Animation.ANIMATIONTYPE_VECTOR3);
+    ringAnimation.setKeys([{ frame: 0, value: new BABYLON.Vector3(1, 1, 1) }, { frame: 12, value: new BABYLON.Vector3(7, 7, 7) }]);
+    ring.animations = [ringAnimation];
+    scene.beginAnimation(ring, 0, 12, false, 1, () => { ring.dispose(); ringMat.dispose(); });
+
+    for (let i = 0; i < 18; i++) {
+      const spark = BABYLON.MeshBuilder.CreateBox(`blast-spark-${Date.now()}-${i}`, { width: 0.025, height: 0.025, depth: 0.18 }, scene);
+      spark.position.copyFrom(position);
+      const sparkMat = new BABYLON.StandardMaterial(`spark-material-${Date.now()}-${i}`, scene);
+      sparkMat.emissiveColor = i % 3 === 0 ? new BABYLON.Color3(1, 0.25, 0.05) : new BABYLON.Color3(1, 0.75, 0.25);
+      spark.material = sparkMat;
+      const direction = new BABYLON.Vector3(Math.random() * 2 - 1, Math.random() * 2 - 0.2, Math.random() * 2 - 1).normalize();
+      debris.push({
+        mesh: spark,
+        velocity: direction.scale(4 + Math.random() * 5),
+        angular: new BABYLON.Vector3(Math.random() * 8, Math.random() * 8, Math.random() * 8),
+        life: 0.35 + Math.random() * 0.45
+      });
+    }
+  }
+
+  function updateDebris(dt) {
+    for (let i = debris.length - 1; i >= 0; i--) {
+      const item = debris[i];
+      item.life -= dt;
+      item.velocity.y -= 9.8 * dt;
+      item.mesh.position.addInPlace(item.velocity.scale(dt));
+      item.mesh.rotation.addInPlace(item.angular.scale(dt));
+      if (item.mesh.position.y < 0.08) {
+        item.mesh.position.y = 0.08;
+        item.velocity.y = Math.abs(item.velocity.y) * 0.32;
+        item.velocity.x *= 0.82;
+        item.velocity.z *= 0.82;
+      }
+      if (item.life <= 0) {
+        item.mesh.material?.dispose();
+        item.mesh.dispose();
+        debris.splice(i, 1);
+      }
+    }
   }
 
   function setCrouching(value) {
@@ -499,11 +615,82 @@
     return [...connected].map((id) => blocks.get(id)).filter(Boolean);
   }
 
+  function connectedLogicPieces(block) {
+    const id = block.metadata.blockId;
+    const neighbors = [];
+    for (const bond of bonds.values()) {
+      if (bond.a === id && blocks.has(bond.b)) neighbors.push(blocks.get(bond.b));
+      if (bond.b === id && blocks.has(bond.a)) neighbors.push(blocks.get(bond.a));
+    }
+    return neighbors;
+  }
+
+  function updateLogic(dt) {
+    for (let pass = 0; pass < 8; pass++) {
+      for (const block of blocks.values()) {
+        const kind = block.metadata.kind;
+        if (kind === 'lever') continue;
+        const inputs = connectedLogicPieces(block).map((piece) => Boolean(piece.metadata.logicValue));
+        if (kind === 'notGate') block.metadata.logicValue = !inputs[0];
+        else if (kind === 'andGate') block.metadata.logicValue = inputs.length > 0 && inputs.every(Boolean);
+        else if (kind === 'orGate') block.metadata.logicValue = inputs.some(Boolean);
+        else if (kind === 'xorGate') block.metadata.logicValue = inputs.filter(Boolean).length % 2 === 1;
+        else if (kind === 'latch') {
+          const setSignal = inputs[0];
+          const resetSignal = inputs[1];
+          if (resetSignal) block.metadata.logicValue = false;
+          else if (setSignal && !block.metadata.logicPrev) block.metadata.logicValue = !block.metadata.logicValue;
+          block.metadata.logicPrev = Boolean(setSignal);
+        } else if (kind === 'motor' || kind === 'piston') {
+          block.metadata.logicValue = inputs.some(Boolean);
+        } else if (kind.startsWith('bulb') || kind === 'flatLight' || kind === 'lightStrip') {
+          block.metadata.logicValue = inputs.some(Boolean);
+        }
+      }
+    }
+
+    for (const block of blocks.values()) {
+      const kind = block.metadata.kind;
+      if (kind === 'lever') {
+        const handle = block.metadata.leverHandle;
+        if (handle) handle.rotation.z = block.metadata.logicValue ? 0.65 : -0.65;
+      } else if (kind === 'motor') {
+        if (block.metadata.logicValue) block.rotation.y += dt * 2.8;
+      } else if (kind === 'piston') {
+        const targetY = block.metadata.logicValue ? 1.75 : 1;
+        block.scaling.y += (targetY - block.scaling.y) * Math.min(1, dt * 8);
+      } else if (kind.startsWith('bulb') || kind === 'flatLight' || kind === 'lightStrip') {
+        const spec = materials[kind];
+        block.material.emissiveColor = block.metadata.logicValue
+          ? BABYLON.Color3.FromHexString(spec.emissive)
+          : BABYLON.Color3.Black();
+        block.material.diffuseColor = BABYLON.Color3.FromHexString(
+          block.metadata.logicValue ? '#ffffff' : block.metadata.color
+        );
+      }
+    }
+  }
+
   function setBlockHighlight(block, enabled) {
     const emissive = materials[block.metadata.kind].emissive;
     block.material.emissiveColor = enabled
       ? new BABYLON.Color3(0.16, 0.23, 0.08)
       : emissive ? BABYLON.Color3.FromHexString(emissive) : BABYLON.Color3.Black();
+  }
+
+  function contraptionCanOccupy(pieces) {
+    const ids = new Set(pieces.map((piece) => piece.metadata.blockId));
+    for (const piece of pieces) {
+      const candidate = worldHalfExtents(piece.metadata.kind, piece.rotation.y, [piece.scaling.x, piece.scaling.y, piece.scaling.z]);
+      for (const other of blocks.values()) {
+        if (ids.has(other.metadata.blockId)) continue;
+        const otherExtent = worldHalfExtents(other.metadata.kind, other.rotation.y, [other.scaling.x, other.scaling.y, other.scaling.z]);
+        if (Math.abs(piece.position.x - other.position.x) < candidate.x + otherExtent.x - 0.002
+          && Math.abs(piece.position.y - other.position.y) < candidate.y + otherExtent.y - 0.002
+          && Math.abs(piece.position.z - other.position.z) < candidate.z + otherExtent.z - 0.002) return false;
+      }
+    }
+    return pieces.every((piece) => piece.position.y - worldHalfExtents(piece.metadata.kind, piece.rotation.y, [piece.scaling.x, piece.scaling.y, piece.scaling.z]).y >= -0.02);
   }
 
   function doMove(block) {
@@ -525,7 +712,13 @@
     }
     const destination = targetPosition(pickCenter(), moveSelection.metadata.kind, moveSelection.rotation.y);
     const offset = destination.subtract(moveSelection.position);
-    connectedPieces(moveSelection).forEach((piece) => piece.position.addInPlace(offset));
+    const pieces = connectedPieces(moveSelection);
+    pieces.forEach((piece) => piece.position.addInPlace(offset));
+    if (!contraptionCanOccupy(pieces)) {
+      pieces.forEach((piece) => piece.position.addInPlace(offset.scale(-1)));
+      toast('NOT ENOUGH ROOM TO MOVE');
+      return;
+    }
     setBlockHighlight(moveSelection, false);
     moveSelection = null;
     toast('CONTRAPTION MOVED');
@@ -536,11 +729,20 @@
     const pieces = connectedPieces(moveSelection);
     const center = pieces.reduce((sum, piece) => sum.addInPlace(piece.position), BABYLON.Vector3.Zero()).scale(1 / pieces.length);
     const cosine = Math.cos(angle), sine = Math.sin(angle);
+    const before = pieces.map((piece) => ({ piece, position: piece.position.clone(), rotation: piece.rotation.y }));
     for (const piece of pieces) {
       const x = piece.position.x - center.x, z = piece.position.z - center.z;
       piece.position.x = center.x + x * cosine + z * sine;
       piece.position.z = center.z - x * sine + z * cosine;
       piece.rotation.y += angle;
+    }
+    if (!contraptionCanOccupy(pieces)) {
+      before.forEach(({ piece, position, rotation }) => {
+        piece.position.copyFrom(position);
+        piece.rotation.y = rotation;
+      });
+      toast('NOT ENOUGH ROOM TO ROTATE');
+      return;
     }
     toast('CONTRAPTION ROTATED');
   }
@@ -552,7 +754,14 @@
       fireWeapon(activeTool, pick);
       return;
     }
-    if (activeTool === 'place') placeBlock();
+    if (activeTool === 'place') {
+      if (block?.metadata.kind === 'lever') {
+        block.metadata.logicValue = !block.metadata.logicValue;
+        toast(block.metadata.logicValue ? 'LEVER ON' : 'LEVER OFF');
+        return;
+      }
+      placeBlock();
+    }
     else if (activeTool === 'connect') connectBlock(block);
     else if (activeTool === 'move') doMove(block);
     else if (activeTool === 'paint') {
@@ -611,7 +820,8 @@
         id: mesh.metadata.blockId, kind: mesh.metadata.kind,
         position: [mesh.position.x, mesh.position.y, mesh.position.z],
         rotation: mesh.rotation.y, scale: [mesh.scaling.x, mesh.scaling.y, mesh.scaling.z],
-        color: mesh.metadata.color
+        color: mesh.metadata.color,
+        logicValue: Boolean(mesh.metadata.logicValue)
       })),
       connections: [...bonds.values()]
     };
@@ -734,23 +944,47 @@
   get('close-help').addEventListener('click', () => { get('help-modal').hidden = true; });
   get('got-it').addEventListener('click', () => { get('help-modal').hidden = true; });
 
-  const preview = BABYLON.MeshBuilder.CreateBox('preview', { size: 1 }, scene);
+  let preview = BABYLON.MeshBuilder.CreateBox('preview', { size: 1 }, scene);
   preview.isPickable = false;
   preview.visibility = 0.24;
   const previewMaterial = new BABYLON.StandardMaterial('preview-material', scene);
   previewMaterial.diffuseColor = new BABYLON.Color3(0.7, 0.9, 0.45);
   previewMaterial.alpha = 0.46;
   preview.material = previewMaterial;
+  let previewKind = null;
   scene.onBeforeRenderObservable.add(() => {
     const dt = Math.min(engine.getDeltaTime() / 1000, 0.05);
     updatePlayer(dt);
+    updateLogic(dt);
+    updateDebris(dt);
     updateBonds();
     const isPlace = activeMode === 'build' && activeTool === 'place';
     preview.setEnabled(isPlace);
     if (isPlace) {
-      const spec = materials[get('material-picker').value];
-      preview.scaling.set(...spec.size);
       const kind = get('material-picker').value;
+      if (previewKind !== kind) {
+        preview.dispose(false, false);
+        const spec = materials[kind];
+        if (spec.shape === 'cylinder' || spec.shape === 'lever') {
+          preview = spec.shape === 'lever'
+            ? BABYLON.MeshBuilder.CreateBox('preview', { width: spec.size[0], height: spec.size[1], depth: spec.size[2] }, scene)
+            : BABYLON.MeshBuilder.CreateCylinder('preview', { height: spec.size[1], diameter: Math.max(spec.size[0], spec.size[2]), tessellation: 12 }, scene);
+        } else if (spec.shape === 'sphere') {
+          preview = BABYLON.MeshBuilder.CreateSphere('preview', { diameter: Math.max(spec.size[0], spec.size[1], spec.size[2]), segments: 12 }, scene);
+        } else if (spec.shape === 'rock') {
+          preview = BABYLON.MeshBuilder.CreatePolyhedron('preview', { type: 1, size: 0.7 }, scene);
+        } else {
+          preview = BABYLON.MeshBuilder.CreateBox('preview', { width: spec.size[0], height: spec.size[1], depth: spec.size[2] }, scene);
+        }
+        preview.isPickable = false;
+        preview.visibility = 0.24;
+        preview.material = previewMaterial;
+        previewKind = kind;
+      }
+      const spec = materials[kind];
+      if (spec.shape === 'sphere') preview.scaling.set(spec.size[0] / spec.size[1], 1, spec.size[2] / spec.size[1]);
+      else if (spec.shape === 'rock') preview.scaling.set(spec.size[0] / 1.4, spec.size[1] / 1.4, spec.size[2] / 1.4);
+      else preview.scaling.set(1, 1, 1);
       const position = findFreePosition(kind, targetPosition(pickCenter(), kind, rotation), rotation);
       if (position) preview.position.copyFrom(position);
       preview.rotation.y = rotation;
