@@ -188,6 +188,15 @@
 
   function blockHalfExtent(kind, normal, yaw) {
     const [width, height, depth] = materials[kind].size;
+    const spec = materials[kind];
+    if (spec.shape === 'cylinder') {
+      const radius = Math.max(width, depth) / 2;
+      return Math.abs(normal.x) * radius + Math.abs(normal.y) * height / 2 + Math.abs(normal.z) * radius;
+    }
+    if (spec.shape === 'sphere') {
+      const rx = width / 2, ry = height / 2, rz = depth / 2;
+      return Math.sqrt((rx * normal.x) ** 2 + (ry * normal.y) ** 2 + (rz * normal.z) ** 2);
+    }
     const cosine = Math.cos(yaw), sine = Math.sin(yaw);
     const xAxis = new BABYLON.Vector3(cosine, 0, -sine);
     const zAxis = new BABYLON.Vector3(sine, 0, cosine);
@@ -199,12 +208,20 @@
   function targetPosition(pick, kind = get('material-picker').value, yaw = rotation) {
     if (pick?.hit && pick.pickedPoint) {
       const normal = pick.getNormal(true) || BABYLON.Vector3.Up();
-      const p = pick.pickedPoint.add(normal.scale(blockHalfExtent(kind, normal, yaw) + 0.015));
-      return new BABYLON.Vector3(Math.round(p.x * 2) / 2, Math.max(materials[kind].size[1] / 2, p.y), Math.round(p.z * 2) / 2);
+      const p = pick.pickedPoint.add(normal.scale(blockHalfExtent(kind, normal, yaw) + 0.002));
+      return new BABYLON.Vector3(
+        Math.round(p.x * 20) / 20,
+        Math.max(materials[kind].size[1] / 2, Math.round(p.y * 20) / 20),
+        Math.round(p.z * 20) / 20
+      );
     }
     const direction = camera.getDirection(BABYLON.Axis.Z).normalize();
     const p = camera.position.add(direction.scale(5));
-    return new BABYLON.Vector3(Math.round(p.x * 2) / 2, Math.max(materials[kind].size[1] / 2, p.y), Math.round(p.z * 2) / 2);
+    return new BABYLON.Vector3(
+      Math.round(p.x * 20) / 20,
+      Math.max(materials[kind].size[1] / 2, Math.round(p.y * 20) / 20),
+      Math.round(p.z * 20) / 20
+    );
   }
 
   function worldHalfExtents(kind, yaw, scale = [1, 1, 1]) {
@@ -225,20 +242,20 @@
     const candidate = worldHalfExtents(kind, yaw);
     for (const piece of blocks.values()) {
       const other = worldHalfExtents(piece.metadata.kind, piece.rotation.y, [piece.scaling.x, piece.scaling.y, piece.scaling.z]);
-      if (Math.abs(position.x - piece.position.x) < candidate.x + other.x - 0.025
-        && Math.abs(position.y - piece.position.y) < candidate.y + other.y - 0.025
-        && Math.abs(position.z - piece.position.z) < candidate.z + other.z - 0.025) return false;
+      if (Math.abs(position.x - piece.position.x) < candidate.x + other.x - 0.002
+        && Math.abs(position.y - piece.position.y) < candidate.y + other.y - 0.002
+        && Math.abs(position.z - piece.position.z) < candidate.z + other.z - 0.002) return false;
     }
     return true;
   }
 
   function findFreePosition(kind, position, yaw) {
     if (hasBuildSpace(kind, position, yaw)) return position;
-    for (let ring = 1; ring <= 12; ring++) {
+    for (let ring = 1; ring <= 24; ring++) {
       for (let x = -ring; x <= ring; x++) {
         for (let z = -ring; z <= ring; z++) {
           if (Math.max(Math.abs(x), Math.abs(z)) !== ring) continue;
-          const candidate = position.add(new BABYLON.Vector3(x * 0.5, 0, z * 0.5));
+          const candidate = position.add(new BABYLON.Vector3(x * 0.05, 0, z * 0.05));
           if (hasBuildSpace(kind, candidate, yaw)) return candidate;
         }
       }
@@ -668,9 +685,9 @@
       for (const other of blocks.values()) {
         if (ids.has(other.metadata.blockId)) continue;
         const otherExtent = worldHalfExtents(other.metadata.kind, other.rotation.y, [other.scaling.x, other.scaling.y, other.scaling.z]);
-        if (Math.abs(piece.position.x - other.position.x) < candidate.x + otherExtent.x - 0.025
-          && Math.abs(piece.position.y - other.position.y) < candidate.y + otherExtent.y - 0.025
-          && Math.abs(piece.position.z - other.position.z) < candidate.z + otherExtent.z - 0.025) return false;
+        if (Math.abs(piece.position.x - other.position.x) < candidate.x + otherExtent.x - 0.002
+          && Math.abs(piece.position.y - other.position.y) < candidate.y + otherExtent.y - 0.002
+          && Math.abs(piece.position.z - other.position.z) < candidate.z + otherExtent.z - 0.002) return false;
       }
     }
     return pieces.every((piece) => piece.position.y - worldHalfExtents(piece.metadata.kind, piece.rotation.y, [piece.scaling.x, piece.scaling.y, piece.scaling.z]).y >= -0.02);
