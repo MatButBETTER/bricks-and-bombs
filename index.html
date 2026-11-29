@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#101414" />
+    <meta name="description" content="Build it, wire it, paint it, and tear it down. A little physics-free construction playground." />
+    <title>Matt's Cool Game 1</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="https://cdn.babylonjs.com/babylon.js"></script>
+    <script src="./game.js" defer></script>
+  </head>
+  <body>
+    <main class="game-shell">
+      <canvas id="game-canvas" aria-label="Game world"></canvas>
+      <div class="vignette"></div>
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Matt's Cool Game home">
+          <span class="brand-mark">M</span>
+          <span>MATT'S <b>COOL GAME 1</b></span>
+        </a>
+        <div class="world-label"><span class="live-dot"></span> SANDBOX <span class="divider">/</span> CHAPTER 01</div>
+        <div class="top-actions">
+          <button class="icon-button" id="help-button" title="Controls">?</button>
+          <button class="save-button" id="save-button"><span>↓</span> SAVE BUILD</button>
+        </div>
+      </header>
+
+      <section class="intro-card" id="intro-card">
+        <div class="eyebrow"><span>01</span> THE PLAYGROUND</div>
+        <h1>Make a little<br /><em>something.</em></h1>
+        <p>Build it up. Knock it down.<br />It's your sandbox, go nuts.</p>
+        <button class="start-button" id="start-button">JUMP IN <span>↗</span></button>
+        <div class="card-foot"><span>NO RULES. MOSTLY.</span><span>v0.1.0</span></div>
+      </section>
+
+      <div class="reticle" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <div class="aim-label" id="aim-label">READY TO BUILD</div>
+
+      <section class="tool-dock">
+        <div class="dock-heading">
+          <span>TOOLKIT</span>
+          <div class="mode-switch" role="group" aria-label="Game mode">
+            <button class="mode-button active" id="build-mode">BUILD</button>
+            <button class="mode-button" id="destroy-mode">DESTROY</button>
+          </div>
+        </div>
+        <div class="tools" id="tools">
+          <button class="tool-button active" data-tool="place"><span class="tool-icon">＋</span><span>Place</span><kbd>1</kbd></button>
+          <button class="tool-button" data-tool="connect"><span class="tool-icon">⌁</span><span>Connect</span><kbd>2</kbd></button>
+          <button class="tool-button" data-tool="move"><span class="tool-icon">✥</span><span>Move</span><kbd>3</kbd></button>
+          <button class="tool-button" data-tool="paint"><span class="tool-icon">◒</span><span>Paint</span><kbd>4</kbd></button>
+          <button class="tool-button destroy-tool" data-tool="hammer"><span class="tool-icon">⚒</span><span>Hammer</span><kbd>1</kbd></button>
+          <button class="tool-button destroy-tool" data-tool="blaster"><span class="tool-icon">↗</span><span>Blaster</span><kbd>2</kbd></button>
+        </div>
+        <div class="dock-controls">
+          <label class="picker-wrap">PIECE
+            <select id="material-picker" aria-label="Choose a piece">
+              <option value="wood">Wood sheet</option>
+              <option value="brick">Brick</option>
+              <option value="brickSlab">Brick slab</option>
+              <option value="stone">Rock</option>
+              <option value="stoneBrick">Stone brick</option>
+              <option value="stoneSlab">Stone brick slab</option>
+              <option value="smoothStone">Smooth stone</option>
+              <option value="metal">Metal sheet</option>
+              <option value="glass">Glass</option>
+            </select>
+          </label>
+          <label class="picker-wrap connection-picker">BOND
+            <select id="bond-picker" aria-label="Choose a connection">
+              <option value="cement">Cement</option>
+              <option value="nail">Nails</option>
+              <option value="glue">Glue</option>
+              <option value="weld">Welding</option>
+            </select>
+          </label>
+          <label class="paint-picker" title="Paint color"><input id="paint-color" type="color" value="#f27f50" /> COLOR</label>
+          <button class="text-button" id="load-button">LOAD BUILD <span>↗</span></button>
+          <input id="file-picker" type="file" accept=".json,application/json" hidden />
+        </div>
+        <div class="dock-tip" id="dock-tip"><span class="tip-dot"></span> CLICK TO PLACE <span class="tip-sep">·</span> SCROLL TO ROTATE</div>
+      </section>
+
+      <aside class="status-card">
+        <div class="status-heading">YOUR BUILD <span class="status-live">LIVE</span></div>
+        <div class="stat"><span>PIECES</span><b id="piece-count">0</b></div>
+        <div class="stat"><span>CONNECTIONS</span><b id="bond-count">0</b></div>
+        <div class="status-rule"></div>
+        <div class="status-note"><span class="key-hint">WASD</span> MOVE AROUND</div>
+        <div class="status-note"><span class="key-hint">MOUSE</span> LOOK AROUND</div>
+      </aside>
+
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      <div class="help-modal" id="help-modal" hidden>
+        <div class="help-content">
+          <button class="close-button" id="close-help" aria-label="Close">×</button>
+          <div class="eyebrow"><span>HOW TO PLAY</span></div>
+          <h2>It's your sandbox.</h2>
+          <p>Click <b>Jump in</b> to enter the world. Click the scene to lock your mouse, then move with WASD and look around with your mouse.</p>
+          <p><b>Build:</b> Place pieces with click. Connect two pieces by clicking each one. Select a piece with Move, then click a new spot. Paint pieces with your chosen color.</p>
+          <p><b>Destroy:</b> Aim at a piece and click to remove it. Switch between the hammer and blaster for different sounds and effects.</p>
+          <p><b>Scroll</b> to rotate the piece while placing. Press <b>Esc</b> to release the mouse. Save and load builds as JSON files.</p>
+          <button class="start-button" id="got-it">GOT IT <span>↗</span></button>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>
