@@ -21,6 +21,7 @@
         </a>
         <div class="world-label"><span class="live-dot"></span> SANDBOX <span class="divider">/</span> CHAPTER 01</div>
         <div class="top-actions">
+          <button class="save-button mouse-button mouse-free" id="mouse-unlock" title="Lock the mouse for captured camera controls">LOCK MOUSE <kbd>U</kbd></button>
           <button class="icon-button" id="help-button" title="Controls">?</button>
           <button class="save-button" id="save-button"><span>↓</span> SAVE BUILD</button>
         </div>
@@ -65,6 +66,24 @@
               <option value="smoothStone">Smooth stone</option>
               <option value="metal">Metal sheet</option>
               <option value="glass">Glass</option>
+              <optgroup label="Logic">
+                <option value="notGate">NOT gate</option>
+                <option value="andGate">AND gate</option>
+                <option value="orGate">OR gate</option>
+                <option value="xorGate">XOR gate</option>
+                <option value="latch">Latch</option>
+              </optgroup>
+              <optgroup label="Mechanisms">
+                <option value="motor">Motor</option>
+                <option value="piston">Piston</option>
+              </optgroup>
+              <optgroup label="Lights">
+                <option value="bulbAmber">Lightbulb · amber</option>
+                <option value="bulbBlue">Lightbulb · blue</option>
+                <option value="bulbGreen">Lightbulb · green</option>
+                <option value="flatLight">Flat light</option>
+                <option value="lightStrip">Light strip</option>
+              </optgroup>
             </select>
           </label>
           <label class="picker-wrap connection-picker">BOND
@@ -89,6 +108,7 @@
         <div class="status-rule"></div>
         <div class="status-note"><span class="key-hint">WASD</span> MOVE AROUND</div>
         <div class="status-note"><span class="key-hint">MOUSE</span> LOOK AROUND</div>
+        <div class="status-note"><span class="key-hint">ESC / U</span> FREE MOUSE</div>
       </aside>
 
       <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -97,7 +117,7 @@
           <button class="close-button" id="close-help" aria-label="Close">×</button>
           <div class="eyebrow"><span>HOW TO PLAY</span></div>
           <h2>It's your sandbox.</h2>
-          <p>Click <b>Jump in</b> to enter the world. Click the scene to lock your mouse, then move with WASD and look around with your mouse.</p>
+          <p>Click <b>Jump in</b> to enter the world. Move with WASD and look around by moving your mouse over the scene. The mouse stays free so you can use the UI; press <b>U</b> to lock it, then <b>Esc</b> or <b>U</b> to release it.</p>
           <p><b>Build:</b> Place pieces with click. Connect two pieces by clicking each one. Select a piece with Move, then click a new spot. Paint pieces with your chosen color.</p>
           <p><b>Destroy:</b> Aim at a piece and click to remove it. Switch between the hammer and blaster for different sounds and effects.</p>
           <p><b>Scroll</b> to rotate the piece while placing. Press <b>Esc</b> to release the mouse. Save and load builds as JSON files.</p>

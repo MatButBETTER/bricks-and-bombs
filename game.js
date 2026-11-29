@@ -8,6 +8,10 @@
   const camera = new BABYLON.UniversalCamera('player', new BABYLON.Vector3(0, 2.2, -10), scene);
   camera.setTarget(new BABYLON.Vector3(0, 1.6, 0));
   camera.attachControl(canvas, true);
+  camera.keysUp = [87, 38];
+  camera.keysDown = [83, 40];
+  camera.keysLeft = [65, 37];
+  camera.keysRight = [68, 39];
   camera.speed = 0.34;
   camera.angularSensibility = 2500;
   camera.inertia = 0.72;
@@ -57,7 +61,19 @@
     stoneSlab: { label: 'Stone brick slab', color: '#a2a79c', size: [1.4, 0.18, 0.8], shape: 'box' },
     smoothStone: { label: 'Smooth stone', color: '#c2c2b5', size: [0.8, 0.45, 0.45], shape: 'box' },
     metal: { label: 'Metal sheet', color: '#586e72', size: [1.8, 0.15, 1.1], shape: 'box' },
-    glass: { label: 'Glass', color: '#8dd2c9', size: [1.25, 1, 0.12], shape: 'box', alpha: 0.5 }
+    glass: { label: 'Glass', color: '#8dd2c9', size: [1.25, 1, 0.12], shape: 'box', alpha: 0.5 },
+    notGate: { label: 'NOT gate', color: '#d8a64d', size: [0.85, 0.55, 0.28], shape: 'box' },
+    andGate: { label: 'AND gate', color: '#64a9a2', size: [0.85, 0.55, 0.28], shape: 'box' },
+    orGate: { label: 'OR gate', color: '#8589bd', size: [0.85, 0.55, 0.28], shape: 'box' },
+    xorGate: { label: 'XOR gate', color: '#cc769e', size: [0.85, 0.55, 0.28], shape: 'box' },
+    latch: { label: 'Latch', color: '#9b7ac4', size: [0.85, 0.65, 0.32], shape: 'box' },
+    motor: { label: 'Motor', color: '#85918b', size: [0.65, 0.7, 0.65], shape: 'cylinder' },
+    piston: { label: 'Piston', color: '#b5784a', size: [0.55, 0.9, 0.55], shape: 'cylinder' },
+    bulbAmber: { label: 'Amber lightbulb', color: '#ffc15c', size: [0.52, 0.65, 0.52], shape: 'sphere', emissive: '#ffb338' },
+    bulbBlue: { label: 'Blue lightbulb', color: '#79baff', size: [0.52, 0.65, 0.52], shape: 'sphere', emissive: '#3e8eff' },
+    bulbGreen: { label: 'Green lightbulb', color: '#b3ed78', size: [0.52, 0.65, 0.52], shape: 'sphere', emissive: '#91df4c' },
+    flatLight: { label: 'Flat light', color: '#ffe6a2', size: [1.1, 0.12, 0.65], shape: 'box', emissive: '#ffeaa7' },
+    lightStrip: { label: 'Light strip', color: '#fff0bd', size: [1.8, 0.1, 0.18], shape: 'box', emissive: '#ffe8a0' }
   };
   const palette = ['#d77b56', '#e3b657', '#94b76b', '#64a9a2', '#8589bd', '#cc769e', '#e6ded0'];
   const blocks = new Map();
@@ -92,6 +108,15 @@
     if (spec.shape === 'rock') {
       mesh = BABYLON.MeshBuilder.CreatePolyhedron(`piece-${nextBlockId}`, { type: 1, size: 0.7 }, scene);
       mesh.scaling.set(1.15, 0.85, 1);
+    } else if (spec.shape === 'cylinder') {
+      mesh = BABYLON.MeshBuilder.CreateCylinder(`piece-${nextBlockId}`, {
+        height: spec.size[1], diameter: Math.max(spec.size[0], spec.size[2]), tessellation: 12
+      }, scene);
+    } else if (spec.shape === 'sphere') {
+      mesh = BABYLON.MeshBuilder.CreateSphere(`piece-${nextBlockId}`, {
+        diameter: Math.max(spec.size[0], spec.size[1], spec.size[2]), segments: 12
+      }, scene);
+      mesh.scaling.set(spec.size[0] / spec.size[1], 1, spec.size[2] / spec.size[1]);
     } else {
       mesh = BABYLON.MeshBuilder.CreateBox(`piece-${nextBlockId}`, { width: spec.size[0], height: spec.size[1], depth: spec.size[2] }, scene);
     }
@@ -111,6 +136,7 @@
     const mat = new BABYLON.StandardMaterial(`${id}-material`, scene);
     mat.diffuseColor = BABYLON.Color3.FromHexString(mesh.metadata.color);
     mat.specularColor = new BABYLON.Color3(0.12, 0.12, 0.12);
+    if (spec.emissive) mat.emissiveColor = BABYLON.Color3.FromHexString(spec.emissive);
     if (spec.alpha) {
       mat.alpha = spec.alpha;
       mat.backFaceCulling = false;
@@ -194,9 +220,10 @@
     const type = get('bond-picker').value;
     const kindA = connectionStart.metadata.kind;
     const kindB = target.metadata.kind;
-    if (type === 'nail' && ['stone', 'stoneBrick', 'stoneSlab', 'smoothStone'].includes(kindA) && ['stone', 'stoneBrick', 'stoneSlab', 'smoothStone'].includes(kindB)) {
+    const masonry = ['stone', 'stoneBrick', 'stoneSlab', 'smoothStone', 'brick', 'brickSlab'];
+    if (type === 'nail' && (masonry.includes(kindA) || masonry.includes(kindB))) {
       connectionStart = null;
-      toast('NAILS CAN’T PIERCE STONE');
+      toast('NAILS CAN’T PIERCE BRICK OR STONE');
       return;
     }
     if (type === 'weld' && (kindA !== 'metal' || kindB !== 'metal')) {
@@ -385,15 +412,26 @@
   get('start-button').addEventListener('click', () => {
     started = true;
     get('intro-card').classList.add('started');
-    canvas.requestPointerLock?.();
-    toast('WASD TO MOVE · CLICK THE WORLD TO PLAY');
+    canvas.focus({ preventScroll: true });
+    toast('WASD TO MOVE · MOVE MOUSE TO LOOK');
+  });
+  function toggleMouseLock() {
+    if (document.pointerLockElement) document.exitPointerLock();
+    else if (started) canvas.requestPointerLock?.();
+    else toast('JUMP IN FIRST TO LOCK THE MOUSE');
+  }
+  get('mouse-unlock').addEventListener('click', toggleMouseLock);
+  document.addEventListener('pointerlockchange', () => {
+    const locked = document.pointerLockElement === canvas;
+    get('mouse-unlock').innerHTML = locked ? 'UNLOCK MOUSE <kbd>ESC / U</kbd>' : 'LOCK MOUSE <kbd>U</kbd>';
+    get('mouse-unlock').classList.toggle('mouse-free', !locked);
   });
   get('build-mode').addEventListener('click', () => setMode('build'));
   get('destroy-mode').addEventListener('click', () => setMode('destroy'));
   document.querySelectorAll('.tool-button').forEach((button) => button.addEventListener('click', () => selectTool(button.dataset.tool)));
-  canvas.addEventListener('click', () => {
-    if (started && document.pointerLockElement !== canvas) canvas.requestPointerLock?.();
-    performAction();
+  canvas.addEventListener('click', (event) => {
+    canvas.focus({ preventScroll: true });
+    performAction(event);
   });
   canvas.addEventListener('wheel', (event) => {
     event.preventDefault();
@@ -401,6 +439,7 @@
   }, { passive: false });
   window.addEventListener('keydown', (event) => {
     if (event.repeat || event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
+    if (event.code === 'KeyU') toggleMouseLock();
     if (event.code === 'Digit1') selectTool(activeMode === 'build' ? 'place' : 'hammer');
     if (event.code === 'Digit2') selectTool(activeMode === 'build' ? 'connect' : 'blaster');
     if (event.code === 'Digit3' && activeMode === 'build') selectTool('move');
