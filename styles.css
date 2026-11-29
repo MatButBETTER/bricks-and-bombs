@@ -91,13 +91,18 @@ select { max-width: 135px; height: 28px; padding: 0 20px 0 8px; color: #e6e9df; 
 .toast.show { transform: translate(-50%,0); opacity: 1; }
 .help-modal { z-index: 10; position: absolute; inset: 0; display: grid; place-items: center; background: rgba(8,12,11,.74); backdrop-filter: blur(5px); }
 .help-modal[hidden] { display: none; }
-.help-content { position: relative; width: min(410px,calc(100% - 32px)); padding: 28px; background: #19201e; border: 1px solid var(--line); box-shadow: 0 20px 80px #0008; }
+.help-content { position: relative; width: min(450px,calc(100% - 32px)); max-height: calc(100dvh - 40px); overflow-y: auto; padding: 28px; background: #19201e; border: 1px solid var(--line); box-shadow: 0 20px 80px #0008; }
 .help-content h2 { margin: 16px 0 12px; font: 600 29px 'Space Grotesk',sans-serif; letter-spacing: -.06em; }
 .help-content p { color: #bac2b9; font-size: 12px; line-height: 1.65; }
 .help-content p b { color: var(--green); font-weight: 600; }
+.settings-controls { display: grid; gap: 14px; margin-top: 20px; padding: 16px 0; border-top: 1px solid var(--line); }
+.setting-row { display: grid; gap: 8px; color: #aab4aa; font: 9px 'DM Mono',monospace; letter-spacing: .08em; }
+.setting-row span { display: flex; justify-content: space-between; }
+.setting-row output { color: var(--green); }
+.setting-row input { width: 100%; accent-color: var(--green); cursor: pointer; }
 .close-button { position: absolute; top: 14px; right: 16px; border: 0; background: none; color: #aab1a9; font-size: 24px; cursor: pointer; }
 @media (max-width: 900px) {
-  .topbar { padding: 0 20px; }.status-card { right: 20px; top: 88px; width: 150px; }.intro-card { left: 25px; top: 20%; }.tool-dock { width: calc(100vw - 36px); min-width: 0; bottom: 15px; }.tool-button { min-width: 0; grid-template-columns: 19px 1fr 11px; padding: 0 5px; }.tool-button span:nth-child(2) { font-size: 10px; }.dock-controls { gap: 8px; }.picker-wrap { gap: 4px; }select { max-width: 118px; }
+  .topbar { padding: 0 20px; }.world-label { display: none; }.status-card { right: 20px; top: 88px; width: 150px; }.intro-card { left: 25px; top: 20%; }.tool-dock { width: calc(100vw - 36px); min-width: 0; bottom: 15px; }.tool-button { min-width: 0; grid-template-columns: 19px 1fr 11px; padding: 0 5px; }.tool-button span:nth-child(2) { font-size: 10px; }.dock-controls { gap: 8px; }.picker-wrap { gap: 4px; }select { max-width: 118px; }
 }
 @media (max-width: 620px) {
   .game-shell { min-height: 500px; }  .topbar { height: 60px; padding: 0 13px; }.brand { gap: 8px; font-size: 9px; }.brand-mark { width: 27px; height: 27px; }.world-label { display: none; }.save-button { padding: 0 8px; font-size: 8px; }.mouse-button kbd { display: none; }.intro-card { top: 16%; left: 15px; width: 218px; padding: 17px; }.intro-card h1 { font-size: 29px; margin-top: 16px; }.status-card { top: 75px; right: 12px; width: 130px; padding: 11px; }.status-heading { margin-bottom: 9px; }.status-note { font-size: 6px; }.tool-dock { bottom: 9px; width: calc(100vw - 16px); padding: 10px 9px 8px; }.tools { gap: 4px; }.tool-button { height: 39px; grid-template-columns: 16px 1fr; gap: 2px; padding: 0 3px; }.tool-button kbd { display: none; }.tool-icon { font-size: 17px; }.tool-button span:nth-child(2) { font-size: 9px; }.dock-controls { min-height: 41px; flex-wrap: wrap; gap: 6px 10px; margin-top: 7px; }.picker-wrap,.paint-picker { font-size: 7px; }.picker-wrap select { max-width: 105px; height: 25px; font-size: 9px; }.connection-picker select { max-width: 77px; }.paint-picker input { width: 17px; height: 17px; }.text-button { font-size: 7px; }.dock-tip { font-size: 7px; }

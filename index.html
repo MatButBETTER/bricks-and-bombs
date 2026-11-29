@@ -53,6 +53,9 @@
           <button class="tool-button" data-tool="paint"><span class="tool-icon">◒</span><span>Paint</span><kbd>4</kbd></button>
           <button class="tool-button destroy-tool" data-tool="hammer"><span class="tool-icon">⚒</span><span>Hammer</span><kbd>1</kbd></button>
           <button class="tool-button destroy-tool" data-tool="blaster"><span class="tool-icon">↗</span><span>Blaster</span><kbd>2</kbd></button>
+          <button class="tool-button destroy-tool" data-tool="shotgun"><span class="tool-icon">⌁</span><span>Shotgun</span><kbd>3</kbd></button>
+          <button class="tool-button destroy-tool" data-tool="rocket"><span class="tool-icon">➤</span><span>Rocket</span><kbd>4</kbd></button>
+          <button class="tool-button destroy-tool" data-tool="saw"><span class="tool-icon">⟳</span><span>Saw</span><kbd>5</kbd></button>
         </div>
         <div class="dock-controls">
           <label class="picker-wrap">PIECE
@@ -108,6 +111,8 @@
         <div class="status-rule"></div>
         <div class="status-note"><span class="key-hint">WASD</span> MOVE AROUND</div>
         <div class="status-note"><span class="key-hint">MOUSE</span> LOOK AROUND</div>
+        <div class="status-note"><span class="key-hint">SPACE</span> JUMP</div>
+        <div class="status-note"><span class="key-hint">CTRL</span> CROUCH</div>
         <div class="status-note"><span class="key-hint">ESC / U</span> FREE MOUSE</div>
       </aside>
 
@@ -117,10 +122,20 @@
           <button class="close-button" id="close-help" aria-label="Close">×</button>
           <div class="eyebrow"><span>HOW TO PLAY</span></div>
           <h2>It's your sandbox.</h2>
-          <p>Click <b>Jump in</b> to enter the world. Move with WASD and look around by moving your mouse over the scene. The mouse stays free so you can use the UI; press <b>U</b> to lock it, then <b>Esc</b> or <b>U</b> to release it.</p>
-          <p><b>Build:</b> Place pieces with click. Connect two pieces by clicking each one. Select a piece with Move, then click a new spot. Paint pieces with your chosen color.</p>
-          <p><b>Destroy:</b> Aim at a piece and click to remove it. Switch between the hammer and blaster for different sounds and effects.</p>
-          <p><b>Scroll</b> to rotate the piece while placing. Press <b>Esc</b> to release the mouse. Save and load builds as JSON files.</p>
+          <p>Click <b>Jump in</b> to enter the world. Move with WASD, jump with Space, and hold Ctrl to crouch. Move your mouse over the scene to look around. The mouse stays free so you can use the UI; press <b>U</b> to lock it, then <b>Esc</b> or <b>U</b> to release it.</p>
+          <p><b>Build:</b> Place pieces with click. Cement and glue cure for 15 seconds; cement shows its blobs and beam, while glue is almost invisible. Cement bonds masonry more strongly and weakens on metal. Connected pieces move together; press Q/E with Move selected to rotate them. Paint pieces with your chosen color.</p>
+          <p><b>Destroy:</b> Aim at a piece and choose a hammer, blaster, shotgun, rocket, or saw. Explosions can take out nearby pieces.</p>
+          <p><b>Scroll</b> to rotate a piece while placing, or press <b>R</b>. With Move selected, press <b>Q/E</b> to rotate the whole connected build. Save and load builds as JSON files.</p>
+          <div class="settings-controls">
+            <label class="setting-row" for="look-sensitivity">
+              <span>LOOK SENSITIVITY <output id="look-value">1.0×</output></span>
+              <input id="look-sensitivity" type="range" min="0.5" max="2" step="0.1" value="1" />
+            </label>
+            <label class="setting-row" for="move-speed">
+              <span>MOVE SPEED <output id="speed-value">1.0×</output></span>
+              <input id="move-speed" type="range" min="0.5" max="2" step="0.1" value="1" />
+            </label>
+          </div>
           <button class="start-button" id="got-it">GOT IT <span>↗</span></button>
         </div>
       </div>

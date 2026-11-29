@@ -12,14 +12,13 @@
   camera.keysDown = [83, 40];
   camera.keysLeft = [65, 37];
   camera.keysRight = [68, 39];
-  camera.speed = 0.34;
-  camera.angularSensibility = 2500;
+  camera.speed = 0.35;
+  camera.angularSensibility = 2000;
   camera.inertia = 0.72;
   camera.minZ = 0.1;
   camera.checkCollisions = true;
-  camera.applyGravity = true;
+  camera.applyGravity = false;
   camera.ellipsoid = new BABYLON.Vector3(0.45, 0.9, 0.45);
-  scene.gravity = new BABYLON.Vector3(0, -0.22, 0);
 
   const sky = new BABYLON.HemisphericLight('sky', new BABYLON.Vector3(0.25, 1, -0.3), scene);
   sky.intensity = 0.82;
@@ -79,6 +78,8 @@
   const blocks = new Map();
   const bonds = new Map();
   const bondMeshes = new Map();
+  const bondAnchors = new Map();
+  const pendingConnections = new Map();
   let nextBlockId = 1;
   let nextBondId = 1;
   let activeMode = 'build';
@@ -87,6 +88,11 @@
   let moveSelection = null;
   let rotation = 0;
   let started = false;
+  let crouching = false;
+  let grounded = false;
+  let verticalVelocity = 0;
+  let lookSensitivity = 1;
+  let moveSpeed = 1;
   let toastTimer;
 
   const get = (id) => document.getElementById(id);
@@ -156,47 +162,156 @@
     return scene.pick(canvas.clientWidth / 2, canvas.clientHeight / 2, (mesh) => mesh.isPickable && (mesh.metadata?.blockId || mesh.metadata?.ground));
   }
 
-  function targetPosition(pick) {
+  function blockHalfExtent(kind, normal, yaw) {
+    const [width, height, depth] = materials[kind].size;
+    const cosine = Math.cos(yaw), sine = Math.sin(yaw);
+    const xAxis = new BABYLON.Vector3(cosine, 0, -sine);
+    const zAxis = new BABYLON.Vector3(sine, 0, cosine);
+    return Math.abs(BABYLON.Vector3.Dot(normal, xAxis)) * width / 2
+      + Math.abs(normal.y) * height / 2
+      + Math.abs(BABYLON.Vector3.Dot(normal, zAxis)) * depth / 2;
+  }
+
+  function targetPosition(pick, kind = get('material-picker').value, yaw = rotation) {
     if (pick?.hit && pick.pickedPoint) {
       const normal = pick.getNormal(true) || BABYLON.Vector3.Up();
-      const size = materials[get('material-picker').value].size;
-      const half = Math.max(size[0], size[1], size[2]) / 2;
-      const p = pick.pickedPoint.add(normal.scale(half + 0.03));
-      return new BABYLON.Vector3(Math.round(p.x * 2) / 2, Math.max(0.25, Math.round(p.y * 2) / 2), Math.round(p.z * 2) / 2);
+      const p = pick.pickedPoint.add(normal.scale(blockHalfExtent(kind, normal, yaw) + 0.015));
+      return new BABYLON.Vector3(Math.round(p.x * 2) / 2, Math.max(materials[kind].size[1] / 2, p.y), Math.round(p.z * 2) / 2);
     }
     const direction = camera.getDirection(BABYLON.Axis.Z).normalize();
     const p = camera.position.add(direction.scale(5));
-    return new BABYLON.Vector3(Math.round(p.x * 2) / 2, Math.max(0.25, Math.round(p.y * 2) / 2), Math.round(p.z * 2) / 2);
+    return new BABYLON.Vector3(Math.round(p.x * 2) / 2, Math.max(materials[kind].size[1] / 2, p.y), Math.round(p.z * 2) / 2);
+  }
+
+  function worldHalfExtents(kind, yaw) {
+    const [width, height, depth] = materials[kind].size;
+    const cosine = Math.abs(Math.cos(yaw)), sine = Math.abs(Math.sin(yaw));
+    return new BABYLON.Vector3(
+      (width * cosine + depth * sine) / 2,
+      height / 2,
+      (width * sine + depth * cosine) / 2
+    );
+  }
+
+  function hasBuildSpace(kind, position, yaw) {
+    const candidate = worldHalfExtents(kind, yaw);
+    for (const piece of blocks.values()) {
+      const other = worldHalfExtents(piece.metadata.kind, piece.rotation.y);
+      if (Math.abs(position.x - piece.position.x) < candidate.x + other.x - 0.025
+        && Math.abs(position.y - piece.position.y) < candidate.y + other.y - 0.025
+        && Math.abs(position.z - piece.position.z) < candidate.z + other.z - 0.025) return false;
+    }
+    return true;
+  }
+
+  function findFreePosition(kind, position, yaw) {
+    if (hasBuildSpace(kind, position, yaw)) return position;
+    for (let ring = 1; ring <= 12; ring++) {
+      for (let x = -ring; x <= ring; x++) {
+        for (let z = -ring; z <= ring; z++) {
+          if (Math.max(Math.abs(x), Math.abs(z)) !== ring) continue;
+          const candidate = position.add(new BABYLON.Vector3(x * 0.5, 0, z * 0.5));
+          if (hasBuildSpace(kind, candidate, yaw)) return candidate;
+        }
+      }
+    }
+    return null;
   }
 
   function placeBlock() {
     const pick = pickCenter();
-    makeBlock(get('material-picker').value, targetPosition(pick));
+    const kind = get('material-picker').value;
+    const position = findFreePosition(kind, targetPosition(pick, kind, rotation), rotation);
+    if (!position) return toast('NO ROOM HERE · TRY ANOTHER SPOT');
+    makeBlock(kind, position);
     toast(`${materials[get('material-picker').value].label.toUpperCase()} PLACED`);
+  }
+
+  function contactPoints(a, b) {
+    const difference = b.position.subtract(a.position);
+    const direction = difference.lengthSquared() > 0.001 ? difference.normalize() : BABYLON.Vector3.Up();
+    const aPoint = a.position.add(direction.scale(blockHalfExtent(a.metadata.kind, direction, a.rotation.y)));
+    const bPoint = b.position.subtract(direction.scale(blockHalfExtent(b.metadata.kind, direction, b.rotation.y)));
+    return [aPoint, bPoint];
+  }
+
+  function bondStrength(a, b, type) {
+    const strengths = { cement: 100, nail: 65, glue: 70, weld: 130 };
+    const metal = a.metadata.kind === 'metal' || b.metadata.kind === 'metal';
+    const masonry = ['brick', 'brickSlab', 'stoneBrick', 'stoneSlab', 'smoothStone'];
+    let strength = strengths[type];
+    if (type === 'cement' && masonry.includes(a.metadata.kind) && masonry.includes(b.metadata.kind)) strength *= 1.5;
+    if (metal && (type === 'cement' || type === 'glue')) strength *= 0.4;
+    return strength;
+  }
+
+  function createBondAnchor(position, type, index) {
+    const size = type === 'cement' ? 0.19 : 0.09;
+    const anchor = BABYLON.MeshBuilder.CreateSphere(`bond-anchor-${type}-${index}`, { diameter: size, segments: 8 }, scene);
+    anchor.position.copyFrom(position);
+    anchor.isPickable = false;
+    const material = new BABYLON.StandardMaterial(`${anchor.name}-material`, scene);
+    material.diffuseColor = type === 'cement' ? new BABYLON.Color3(0.78, 0.76, 0.67) : new BABYLON.Color3(0.86, 0.82, 0.64);
+    material.emissiveColor = type === 'cement' ? new BABYLON.Color3(0.08, 0.07, 0.04) : BABYLON.Color3.Black();
+    material.alpha = type === 'glue' ? 0.12 : 1;
+    anchor.material = material;
+    return anchor;
   }
 
   function makeBond(a, b, type) {
     const id = `bond-${nextBondId++}`;
-    const start = a.position.clone();
-    const end = b.position.clone();
-    const delta = end.subtract(start);
-    const center = start.add(end).scale(0.5);
-    const beam = BABYLON.MeshBuilder.CreateBox(id, {
-      width: type === 'cement' ? 0.12 : 0.07,
-      height: type === 'cement' ? 0.12 : 0.07,
-      depth: delta.length()
-    }, scene);
-    beam.position.copyFrom(center);
-    beam.lookAt(end);
-    beam.isPickable = false;
-    const mat = new BABYLON.StandardMaterial(`${id}-material`, scene);
-    mat.diffuseColor = type === 'weld' ? new BABYLON.Color3(1, 0.51, 0.19) : new BABYLON.Color3(0.78, 0.75, 0.65);
-    mat.emissiveColor = type === 'weld' ? new BABYLON.Color3(0.3, 0.08, 0.01) : new BABYLON.Color3(0.06, 0.06, 0.04);
-    if (type === 'glue') mat.alpha = 0.15;
-    beam.material = mat;
+    const [start, end] = contactPoints(a, b);
+    let beam = null;
+    if (type !== 'glue') {
+      beam = BABYLON.MeshBuilder.CreateBox(id, { width: type === 'cement' ? 0.11 : 0.055, height: type === 'cement' ? 0.11 : 0.055, depth: 1 }, scene);
+      beam.isPickable = false;
+      const mat = new BABYLON.StandardMaterial(`${id}-material`, scene);
+      mat.diffuseColor = type === 'weld' ? new BABYLON.Color3(1, 0.51, 0.19) : type === 'nail' ? new BABYLON.Color3(0.54, 0.47, 0.36) : new BABYLON.Color3(0.78, 0.75, 0.65);
+      mat.emissiveColor = type === 'weld' ? new BABYLON.Color3(0.3, 0.08, 0.01) : new BABYLON.Color3(0.06, 0.06, 0.04);
+      beam.material = mat;
+    }
+    const anchors = type === 'cement' || type === 'glue'
+      ? [createBondAnchor(start, type, `${id}-a`), createBondAnchor(end, type, `${id}-b`)]
+      : [];
     bondMeshes.set(id, beam);
-    bonds.set(id, { id, a: a.metadata.blockId, b: b.metadata.blockId, type });
+    bondAnchors.set(id, anchors);
+    const bond = { id, a: a.metadata.blockId, b: b.metadata.blockId, type, strength: bondStrength(a, b, type) };
+    bonds.set(id, bond);
     updateCounts();
+    return bond;
+  }
+
+  function clearPendingConnection(id) {
+    const pending = pendingConnections.get(id);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    pending.anchors.forEach((anchor) => { anchor.material?.dispose(); anchor.dispose(); });
+    pendingConnections.delete(id);
+  }
+
+  function updateBonds() {
+    for (const [id, bond] of bonds) {
+      const a = blocks.get(bond.a), b = blocks.get(bond.b);
+      if (!a || !b) continue;
+      const [start, end] = contactPoints(a, b);
+      const delta = end.subtract(start);
+      const beam = bondMeshes.get(id);
+      if (beam) {
+        beam.position.copyFrom(start.add(end).scale(0.5));
+        beam.scaling.z = Math.max(delta.length(), 0.01);
+        beam.lookAt(end);
+      }
+      const anchors = bondAnchors.get(id) || [];
+      if (anchors[0]) anchors[0].position.copyFrom(start);
+      if (anchors[1]) anchors[1].position.copyFrom(end);
+    }
+    for (const pending of pendingConnections.values()) {
+      const a = blocks.get(pending.a), b = blocks.get(pending.b);
+      if (!a || !b) continue;
+      const [start, end] = contactPoints(a, b);
+      pending.anchors[0].position.copyFrom(start);
+      pending.anchors[1].position.copyFrom(end);
+    }
   }
 
   function connectBlock(target) {
@@ -206,12 +321,12 @@
     }
     if (!connectionStart) {
       connectionStart = target;
-      target.material.emissiveColor = new BABYLON.Color3(0.16, 0.23, 0.08);
+      setBlockHighlight(target, true);
       get('aim-label').textContent = 'NOW SELECT A SECOND PIECE';
       toast('FIRST PIECE SELECTED');
       return;
     }
-    connectionStart.material.emissiveColor = BABYLON.Color3.Black();
+    setBlockHighlight(connectionStart, false);
     if (connectionStart === target) {
       connectionStart = null;
       get('aim-label').textContent = 'READY TO CONNECT';
@@ -235,26 +350,45 @@
     connectionStart = null;
     get('aim-label').textContent = 'READY TO CONNECT';
     const distance = BABYLON.Vector3.Distance(first.position, target.position);
-    if (distance > 8) {
+    if (distance > 5.5) {
       toast('PIECES ARE TOO FAR APART');
       return;
     }
-    if (type === 'cement') {
-      get('aim-label').textContent = 'CEMENT CURING · 15S';
-      toast('CEMENT PLACED · CURING FOR 15 SECONDS');
-      setTimeout(() => {
-        if (!blocks.has(first.metadata.blockId) || !blocks.has(target.metadata.blockId)) {
-          get('aim-label').textContent = 'READY TO CONNECT';
-          return;
-        }
-        makeBond(first, target, type);
-        get('aim-label').textContent = 'READY TO CONNECT';
-        toast('CEMENT CURED · CONNECTION SET');
-      }, 15000);
+    if (distance < 0.2) {
+      toast('MOVE THE PIECES APART FIRST');
       return;
     }
-    makeBond(first, target, type);
-    toast(`${type.toUpperCase()} CONNECTION SET`);
+    if ([...bonds.values()].some((bond) => (bond.a === first.metadata.blockId && bond.b === target.metadata.blockId)
+      || (bond.a === target.metadata.blockId && bond.b === first.metadata.blockId))) {
+      toast('THESE PIECES ARE ALREADY CONNECTED');
+      return;
+    }
+    const pending = [...pendingConnections.values()].some((connection) =>
+      connection.a === first.metadata.blockId && connection.b === target.metadata.blockId
+      || connection.a === target.metadata.blockId && connection.b === first.metadata.blockId);
+    if (pending) {
+      toast('A CONNECTION IS ALREADY CURING');
+      return;
+    }
+    if (type === 'cement' || type === 'glue') {
+      const id = `pending-${nextBondId++}`;
+      const [start, end] = contactPoints(first, target);
+      const anchors = [createBondAnchor(start, type, `${id}-a`), createBondAnchor(end, type, `${id}-b`)];
+      const pendingConnection = { a: first.metadata.blockId, b: target.metadata.blockId, anchors, timer: null };
+      pendingConnection.timer = setTimeout(() => {
+        const valid = blocks.has(pendingConnection.a) && blocks.has(pendingConnection.b);
+        clearPendingConnection(id);
+        if (!valid) return toast(`${type.toUpperCase()} FAILED · A PIECE WAS REMOVED`);
+        if (BABYLON.Vector3.Distance(first.position, target.position) > 5.5) return toast(`${type.toUpperCase()} FAILED · PIECES MOVED TOO FAR APART`);
+        const bond = makeBond(first, target, type);
+        toast(`${type.toUpperCase()} CURED · STRENGTH ${Math.round(bond.strength)}`);
+      }, 15000);
+      pendingConnections.set(id, pendingConnection);
+      toast(`${type.toUpperCase()} PLACED · CURING FOR 15 SECONDS`);
+      return;
+    }
+    const bond = makeBond(first, target, type);
+    toast(`${type.toUpperCase()} CONNECTION SET · STRENGTH ${Math.round(bond.strength)}`);
   }
 
   function removeBlock(block, tool = 'hammer') {
@@ -264,19 +398,45 @@
     }
     const id = block.metadata.blockId;
     const kind = block.metadata.kind;
+    const position = block.position.clone();
     for (const [bondId, bond] of bonds) {
       if (bond.a === id || bond.b === id) {
         bonds.delete(bondId);
-        bondMeshes.get(bondId)?.dispose();
+        const beam = bondMeshes.get(bondId);
+        beam?.material?.dispose();
+        beam?.dispose();
         bondMeshes.delete(bondId);
+        for (const anchor of bondAnchors.get(bondId) || []) {
+          anchor.material?.dispose();
+          anchor.dispose();
+        }
+        bondAnchors.delete(bondId);
       }
+    }
+    for (const [pendingId, pending] of pendingConnections) {
+      if (pending.a === id || pending.b === id) clearPendingConnection(pendingId);
     }
     blocks.delete(id);
     block.material?.dispose();
     block.dispose();
     updateCounts();
-    if (tool === 'blaster') blastEffect(block.position);
+    if (tool === 'blaster' || tool === 'rocket' || tool === 'shotgun') blastEffect(position);
     toast(`${materials[kind].label.toUpperCase()} DESTROYED`);
+  }
+
+  function fireWeapon(tool, pick) {
+    const block = blockFromPick(pick);
+    if (!block || !pick.pickedPoint) return toast('AIM AT A PIECE');
+    const range = { hammer: 3.2, saw: 4.5, blaster: 30, shotgun: 24, rocket: 40 }[tool];
+    if (BABYLON.Vector3.Distance(camera.position, pick.pickedPoint) > range) return toast('TARGET IS OUT OF RANGE');
+    const radius = tool === 'rocket' ? 4.2 : tool === 'shotgun' ? 1.65 : 0;
+    const impact = block.position.clone();
+    const targets = [...blocks.values()].filter((piece) =>
+      radius ? BABYLON.Vector3.Distance(piece.position, impact) <= radius : piece === block);
+    targets.forEach((piece) => removeBlock(piece, 'hammer'));
+    if (tool === 'blaster' || tool === 'rocket' || tool === 'shotgun') blastEffect(impact);
+    const labels = { hammer: 'HAMMER SMASH', saw: 'SAW CUT', blaster: 'BLASTER SHOT', shotgun: 'SHOTGUN BLAST', rocket: `ROCKET HIT · ${targets.length} PIECES` };
+    toast(labels[tool]);
   }
 
   function blastEffect(position) {
@@ -291,9 +451,64 @@
     scene.beginAnimation(flash, 0, 8, false, 1, () => { flash.dispose(); mat.dispose(); });
   }
 
+  function setCrouching(value) {
+    if (crouching === value) return;
+    crouching = value;
+    const heightChange = value ? -0.32 : 0.32;
+    camera.position.y += heightChange;
+    camera.ellipsoid.y = value ? 0.58 : 0.9;
+  }
+
+  function updatePlayer(dt) {
+    const fallDistance = Math.abs(verticalVelocity * dt);
+    const filter = (mesh) => mesh.checkCollisions && mesh.isEnabled();
+    const floorRay = new BABYLON.Ray(camera.position, BABYLON.Vector3.Down(), camera.ellipsoid.y + fallDistance + 0.12);
+    const floor = scene.pickWithRay(floorRay, filter);
+    grounded = Boolean(floor?.hit && verticalVelocity <= 0 && floor.distance <= camera.ellipsoid.y + fallDistance + 0.04);
+    if (grounded) {
+      verticalVelocity = 0;
+      camera.position.y = floor.pickedPoint.y + camera.ellipsoid.y;
+      return;
+    }
+    if (verticalVelocity > 0) {
+      const ceilingRay = new BABYLON.Ray(camera.position, BABYLON.Vector3.Up(), camera.ellipsoid.y + fallDistance + 0.04);
+      const ceiling = scene.pickWithRay(ceilingRay, filter);
+      if (ceiling?.hit && ceiling.distance <= camera.ellipsoid.y + fallDistance) {
+        verticalVelocity = 0;
+        camera.position.y = ceiling.pickedPoint.y - camera.ellipsoid.y;
+        return;
+      }
+    }
+    verticalVelocity -= 22 * dt;
+    camera.position.y += verticalVelocity * dt;
+  }
+
+  function connectedPieces(start) {
+    const connected = new Set([start.metadata.blockId]);
+    const queue = [start.metadata.blockId];
+    while (queue.length) {
+      const id = queue.shift();
+      for (const bond of bonds.values()) {
+        const other = bond.a === id ? bond.b : bond.b === id ? bond.a : null;
+        if (other && !connected.has(other)) {
+          connected.add(other);
+          queue.push(other);
+        }
+      }
+    }
+    return [...connected].map((id) => blocks.get(id)).filter(Boolean);
+  }
+
+  function setBlockHighlight(block, enabled) {
+    const emissive = materials[block.metadata.kind].emissive;
+    block.material.emissiveColor = enabled
+      ? new BABYLON.Color3(0.16, 0.23, 0.08)
+      : emissive ? BABYLON.Color3.FromHexString(emissive) : BABYLON.Color3.Black();
+  }
+
   function doMove(block) {
     if (moveSelection && block === moveSelection) {
-      moveSelection.material.emissiveColor = BABYLON.Color3.Black();
+      setBlockHighlight(moveSelection, false);
       moveSelection = null;
       toast('MOVE CANCELED');
       return;
@@ -304,20 +519,37 @@
         return;
       }
       moveSelection = block;
-      moveSelection.material.emissiveColor = new BABYLON.Color3(0.12, 0.18, 0.06);
-      toast('PIECE SELECTED · CLICK A NEW SPOT');
+      setBlockHighlight(moveSelection, true);
+      toast(`PIECE SELECTED · ${connectedPieces(moveSelection).length} PIECES IN CONTRAPTION`);
       return;
     }
-    moveSelection.position.copyFrom(targetPosition(pickCenter()));
-    moveSelection.material.emissiveColor = BABYLON.Color3.Black();
+    const destination = targetPosition(pickCenter(), moveSelection.metadata.kind, moveSelection.rotation.y);
+    const offset = destination.subtract(moveSelection.position);
+    connectedPieces(moveSelection).forEach((piece) => piece.position.addInPlace(offset));
+    setBlockHighlight(moveSelection, false);
     moveSelection = null;
-    toast('PIECE MOVED');
+    toast('CONTRAPTION MOVED');
+  }
+
+  function rotateContraption(angle) {
+    if (!moveSelection) return;
+    const pieces = connectedPieces(moveSelection);
+    const center = pieces.reduce((sum, piece) => sum.addInPlace(piece.position), BABYLON.Vector3.Zero()).scale(1 / pieces.length);
+    const cosine = Math.cos(angle), sine = Math.sin(angle);
+    for (const piece of pieces) {
+      const x = piece.position.x - center.x, z = piece.position.z - center.z;
+      piece.position.x = center.x + x * cosine + z * sine;
+      piece.position.z = center.z - x * sine + z * cosine;
+      piece.rotation.y += angle;
+    }
+    toast('CONTRAPTION ROTATED');
   }
 
   function performAction() {
-    const block = blockFromPick(pickCenter());
+    const pick = pickCenter();
+    const block = blockFromPick(pick);
     if (activeMode === 'destroy') {
-      removeBlock(block, activeTool);
+      fireWeapon(activeTool, pick);
       return;
     }
     if (activeTool === 'place') placeBlock();
@@ -333,6 +565,8 @@
   }
 
   function setMode(mode) {
+    if (connectionStart) setBlockHighlight(connectionStart, false);
+    if (moveSelection) setBlockHighlight(moveSelection, false);
     activeMode = mode;
     activeTool = mode === 'build' ? 'place' : 'hammer';
     connectionStart = null;
@@ -352,13 +586,19 @@
   }
 
   function selectTool(tool) {
+    if (connectionStart) setBlockHighlight(connectionStart, false);
+    if (moveSelection) setBlockHighlight(moveSelection, false);
     activeTool = tool;
     document.querySelectorAll('.tool-button').forEach((button) => button.classList.toggle('active', button.dataset.tool === tool));
     connectionStart = null;
     moveSelection = null;
     get('bond-picker').parentElement.style.display = tool === 'connect' ? 'flex' : 'none';
     get('paint-color').parentElement.style.display = tool === 'paint' ? 'flex' : 'none';
-    const tips = { place: 'CLICK TO PLACE', connect: 'CLICK TWO PIECES TO CONNECT', move: 'SELECT A PIECE, THEN CLICK TO MOVE', paint: 'CLICK A PIECE TO PAINT', hammer: 'AIM AT A PIECE · CLICK TO SMASH', blaster: 'AIM AT A PIECE · CLICK TO BLAST' };
+    const tips = {
+      place: 'CLICK TO PLACE', connect: 'CLICK TWO PIECES TO CONNECT', move: 'SELECT A CONTRAPTION, THEN CLICK TO MOVE',
+      paint: 'CLICK A PIECE TO PAINT', hammer: 'SHORT RANGE · HEAVY HIT', blaster: 'LONG RANGE · SINGLE TARGET',
+      shotgun: 'MID RANGE · BLAST A SMALL AREA', rocket: 'LONG RANGE · LARGE EXPLOSION', saw: 'SHORT RANGE · CUT ONE PIECE'
+    };
     get('dock-tip').innerHTML = `<span class="tip-dot"${activeMode === 'destroy' ? ' style="background:var(--orange)"' : ''}></span> ${tips[tool]} <span class="tip-sep">·</span> SCROLL TO ROTATE`;
     get('aim-label').textContent = tool === 'connect' ? 'READY TO CONNECT' : tool === 'move' ? 'READY TO MOVE' : tool === 'paint' ? 'READY TO PAINT' : tool === 'place' ? 'READY TO BUILD' : 'READY TO DEMOLISH';
   }
@@ -386,14 +626,22 @@
 
   function loadBuild(data) {
     if (!data || !Array.isArray(data.pieces) || !Array.isArray(data.connections)) throw new Error('This file is not a valid build.');
+    for (const id of pendingConnections.keys()) clearPendingConnection(id);
     for (const block of blocks.values()) {
       block.material?.dispose();
       block.dispose();
     }
-    for (const mesh of bondMeshes.values()) mesh.dispose();
+    for (const mesh of bondMeshes.values()) {
+      mesh?.material?.dispose();
+      mesh?.dispose();
+    }
+    for (const anchors of bondAnchors.values()) {
+      anchors.forEach((anchor) => { anchor.material?.dispose(); anchor.dispose(); });
+    }
     blocks.clear();
     bonds.clear();
     bondMeshes.clear();
+    bondAnchors.clear();
     nextBlockId = 1;
     nextBondId = 1;
     for (const item of data.pieces) {
@@ -414,6 +662,16 @@
     get('intro-card').classList.add('started');
     canvas.focus({ preventScroll: true });
     toast('WASD TO MOVE · MOVE MOUSE TO LOOK');
+  });
+  get('look-sensitivity').addEventListener('input', (event) => {
+    lookSensitivity = Number(event.target.value);
+    camera.angularSensibility = 2000 / lookSensitivity;
+    get('look-value').value = `${lookSensitivity.toFixed(1)}×`;
+  });
+  get('move-speed').addEventListener('input', (event) => {
+    moveSpeed = Number(event.target.value);
+    camera.speed = 0.35 * moveSpeed;
+    get('speed-value').value = `${moveSpeed.toFixed(1)}×`;
   });
   function toggleMouseLock() {
     if (document.pointerLockElement) document.exitPointerLock();
@@ -439,12 +697,29 @@
   }, { passive: false });
   window.addEventListener('keydown', (event) => {
     if (event.repeat || event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
+    if (event.code === 'Space') {
+      event.preventDefault();
+      if (grounded) verticalVelocity = 7.5;
+      return;
+    }
+    if (event.code === 'ControlLeft' || event.code === 'ControlRight') {
+      setCrouching(true);
+      return;
+    }
     if (event.code === 'KeyU') toggleMouseLock();
     if (event.code === 'Digit1') selectTool(activeMode === 'build' ? 'place' : 'hammer');
     if (event.code === 'Digit2') selectTool(activeMode === 'build' ? 'connect' : 'blaster');
     if (event.code === 'Digit3' && activeMode === 'build') selectTool('move');
     if (event.code === 'Digit4' && activeMode === 'build') selectTool('paint');
+    if (event.code === 'Digit3' && activeMode === 'destroy') selectTool('shotgun');
+    if (event.code === 'Digit4' && activeMode === 'destroy') selectTool('rocket');
+    if (event.code === 'Digit5' && activeMode === 'destroy') selectTool('saw');
     if (event.code === 'KeyR') rotation += Math.PI / 4;
+    if (event.code === 'KeyQ') rotateContraption(-Math.PI / 4);
+    if (event.code === 'KeyE') rotateContraption(Math.PI / 4);
+  });
+  window.addEventListener('keyup', (event) => {
+    if (event.code === 'ControlLeft' || event.code === 'ControlRight') setCrouching(false);
   });
   get('save-button').addEventListener('click', saveBuild);
   get('load-button').addEventListener('click', () => get('file-picker').click());
@@ -467,12 +742,17 @@
   previewMaterial.alpha = 0.46;
   preview.material = previewMaterial;
   scene.onBeforeRenderObservable.add(() => {
+    const dt = Math.min(engine.getDeltaTime() / 1000, 0.05);
+    updatePlayer(dt);
+    updateBonds();
     const isPlace = activeMode === 'build' && activeTool === 'place';
     preview.setEnabled(isPlace);
     if (isPlace) {
       const spec = materials[get('material-picker').value];
       preview.scaling.set(...spec.size);
-      preview.position.copyFrom(targetPosition(pickCenter()));
+      const kind = get('material-picker').value;
+      const position = findFreePosition(kind, targetPosition(pickCenter(), kind, rotation), rotation);
+      if (position) preview.position.copyFrom(position);
       preview.rotation.y = rotation;
     }
     const target = blockFromPick(pickCenter());
