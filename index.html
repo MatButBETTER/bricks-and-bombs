@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#101414" />
+    <meta name="description" content="Build it, wire it, paint it, and tear it down. A little physics-free construction playground." />
+    <title>Matt's Cool Game 1</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="https://cdn.babylonjs.com/babylon.js"></script>
+    <script src="./game.js" defer></script>
+  </head>
+  <body>
+    <main class="game-shell">
+      <canvas id="game-canvas" aria-label="Game world"></canvas>
+      <div class="vignette"></div>
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Matt's Cool Game home">
+          <span class="brand-mark">M</span>
+          <span>MATT'S <b>COOL GAME 1</b></span>
+        </a>
+        <div class="world-label"><span class="live-dot"></span> SANDBOX <span class="divider">/</span> CHAPTER 01</div>
+        <div class="top-actions">
+          <button class="save-button mouse-button mouse-free" id="mouse-unlock" title="Lock the mouse for captured camera controls">LOCK MOUSE <kbd>U</kbd></button>
+          <button class="icon-button" id="help-button" title="Controls">?</button>
+          <button class="save-button" id="save-button"><span>↓</span> SAVE BUILD</button>
+        </div>
+      </header>
+
+      <section class="intro-card" id="intro-card">
+        <div class="eyebrow"><span>01</span> THE PLAYGROUND</div>
+        <h1>Make a little<br /><em>something.</em></h1>
+        <p>Build it up. Knock it down.<br />It's your sandbox, go nuts.</p>
+        <button class="start-button" id="start-button">JUMP IN <span>↗</span></button>
+        <div class="card-foot"><span>NO RULES. MOSTLY.</span><span>v0.1.0</span></div>
+      </section>
+
+      <div class="reticle" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <div class="aim-label" id="aim-label">READY TO BUILD</div>
+
+      <section class="tool-dock">
+        <div class="dock-heading">
+          <span>TOOLKIT</span>
+          <div class="mode-switch" role="group" aria-label="Game mode">
+            <button class="mode-button active" id="build-mode">BUILD</button>
+            <button class="mode-button" id="destroy-mode">DESTROY</button>
+          </div>
+        </div>
+        <div class="tools" id="tools">
+          <button class="tool-button active" data-tool="place"><span class="tool-icon">＋</span><span>Place</span><kbd>1</kbd></button>
+          <button class="tool-button" data-tool="connect"><span class="tool-icon">⌁</span><span>Connect</span><kbd>2</kbd></button>
+          <button class="tool-button" data-tool="move"><span class="tool-icon">✥</span><span>Move</span><kbd>3</kbd></button>
+          <button class="tool-button" data-tool="paint"><span class="tool-icon">◒</span><span>Paint</span><kbd>4</kbd></button>
+          <button class="tool-button destroy-tool" data-tool="hammer"><span class="tool-icon">⚒</span><span>Hammer</span><kbd>1</kbd></button>
+          <button class="tool-button destroy-tool" data-tool="blaster"><span class="tool-icon">↗</span><span>Blaster</span><kbd>2</kbd></button>
+          <button class="tool-button destroy-tool" data-tool="shotgun"><span class="tool-icon">⌁</span><span>Shotgun</span><kbd>3</kbd></button>
+          <button class="tool-button destroy-tool" data-tool="rocket"><span class="tool-icon">➤</span><span>Rocket</span><kbd>4</kbd></button>
+          <button class="tool-button destroy-tool" data-tool="saw"><span class="tool-icon">⟳</span><span>Saw</span><kbd>5</kbd></button>
+        </div>
+        <div class="dock-controls">
+          <label class="picker-wrap">PIECE
+            <select id="material-picker" aria-label="Choose a piece">
+              <option value="wood">Wood sheet</option>
+              <option value="brick">Brick</option>
+              <option value="brickSlab">Brick slab</option>
+              <option value="stone">Rock</option>
+              <option value="stoneBrick">Stone brick</option>
+              <option value="stoneSlab">Stone brick slab</option>
+              <option value="smoothStone">Smooth stone</option>
+              <option value="metal">Metal sheet</option>
+              <option value="glass">Glass</option>
+              <optgroup label="Logic">
+                <option value="notGate">NOT gate</option>
+                <option value="andGate">AND gate</option>
+                <option value="orGate">OR gate</option>
+                <option value="xorGate">XOR gate</option>
+                <option value="latch">Latch</option>
+              </optgroup>
+              <optgroup label="Mechanisms">
+                <option value="motor">Motor</option>
+                <option value="piston">Piston</option>
+              </optgroup>
+              <optgroup label="Lights">
+                <option value="bulbAmber">Lightbulb · amber</option>
+                <option value="bulbBlue">Lightbulb · blue</option>
+                <option value="bulbGreen">Lightbulb · green</option>
+                <option value="flatLight">Flat light</option>
+                <option value="lightStrip">Light strip</option>
+              </optgroup>
+            </select>
+          </label>
+          <label class="picker-wrap connection-picker">BOND
+            <select id="bond-picker" aria-label="Choose a connection">
+              <option value="cement">Cement</option>
+              <option value="nail">Nails</option>
+              <option value="glue">Glue</option>
+              <option value="weld">Welding</option>
+            </select>
+          </label>
+          <label class="paint-picker" title="Paint color"><input id="paint-color" type="color" value="#f27f50" /> COLOR</label>
+          <button class="text-button" id="load-button">LOAD BUILD <span>↗</span></button>
+          <input id="file-picker" type="file" accept=".json,application/json" hidden />
+        </div>
+        <div class="dock-tip" id="dock-tip"><span class="tip-dot"></span> CLICK TO PLACE <span class="tip-sep">·</span> SCROLL TO ROTATE</div>
+      </section>
+
+      <aside class="status-card">
+        <div class="status-heading">YOUR BUILD <span class="status-live">LIVE</span></div>
+        <div class="stat"><span>PIECES</span><b id="piece-count">0</b></div>
+        <div class="stat"><span>CONNECTIONS</span><b id="bond-count">0</b></div>
+        <div class="status-rule"></div>
+        <div class="status-note"><span class="key-hint">WASD</span> MOVE AROUND</div>
+        <div class="status-note"><span class="key-hint">MOUSE</span> LOOK AROUND</div>
+        <div class="status-note"><span class="key-hint">SPACE</span> JUMP</div>
+        <div class="status-note"><span class="key-hint">CTRL</span> CROUCH</div>
+        <div class="status-note"><span class="key-hint">ESC / U</span> FREE MOUSE</div>
+      </aside>
+
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      <div class="help-modal" id="help-modal" hidden>
+        <div class="help-content">
+          <button class="close-button" id="close-help" aria-label="Close">×</button>
+          <div class="eyebrow"><span>HOW TO PLAY</span></div>
+          <h2>It's your sandbox.</h2>
+          <p>Click <b>Jump in</b> to enter the world. Move with WASD, jump with Space, and hold Ctrl to crouch. Move your mouse over the scene to look around. The mouse stays free so you can use the UI; press <b>U</b> to lock it, then <b>Esc</b> or <b>U</b> to release it.</p>
+          <p><b>Build:</b> Place pieces with click. Cement and glue cure for 15 seconds; cement shows its blobs and beam, while glue is almost invisible. Cement bonds masonry more strongly and weakens on metal. Connected pieces move together; press Q/E with Move selected to rotate them. Paint pieces with your chosen color.</p>
+          <p><b>Destroy:</b> Aim at a piece and choose a hammer, blaster, shotgun, rocket, or saw. Explosions can take out nearby pieces.</p>
+          <p><b>Scroll</b> to rotate a piece while placing, or press <b>R</b>. With Move selected, press <b>Q/E</b> to rotate the whole connected build. Save and load builds as JSON files.</p>
+          <div class="settings-controls">
+            <label class="setting-row" for="look-sensitivity">
+              <span>LOOK SENSITIVITY <output id="look-value">1.0×</output></span>
+              <input id="look-sensitivity" type="range" min="0.5" max="2" step="0.1" value="1" />
+            </label>
+            <label class="setting-row" for="move-speed">
+              <span>MOVE SPEED <output id="speed-value">1.0×</output></span>
+              <input id="move-speed" type="range" min="0.5" max="2" step="0.1" value="1" />
+            </label>
+          </div>
+          <button class="start-button" id="got-it">GOT IT <span>↗</span></button>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>
